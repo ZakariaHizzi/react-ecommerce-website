@@ -25,13 +25,13 @@ A modern e-commerce web application built with **React 19**, featuring product b
 | React Hot Toast  | Notification toasts           |
 | React Icons      | Icon library                  |
 | DummyJSON API    | Product data source           |
-| Create React App | Build tooling & dev server    |
+| Vite 8           | Build tooling & dev server    |
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js (v16 or later)
+- Node.js (v20.19 or later, or v22.12+)
 - npm
 
 ### Installation
@@ -47,20 +47,26 @@ A modern e-commerce web application built with **React 19**, featuring product b
    npm install
    ```
 
-3. Start the development server:
-   ```bash
-   npm start
+3. Create a `.env` file in the project root (see `.env.example`):
+   ```env
+   VITE_SUPABASE_URL=your-supabase-url
+   VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
    ```
 
-   Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+4. Start the development server:
+   ```bash
+   npm run dev
+   ```
+
+   Open [http://localhost:5173](http://localhost:5173) to view it in the browser.
 
 ### Available Scripts
 
 | Command           | Description                     |
 | ----------------- | ------------------------------- |
-| `npm start`       | Start development server       |
-| `npm run build`   | Build for production           |
-| `npm test`        | Run test suite                 |
+| `npm run dev`     | Start development server       |
+| `npm run build`   | Build for production (`dist/`) |
+| `npm run preview` | Preview the production build   |
 
 ## Authentication
 
@@ -100,7 +106,7 @@ src/
 ├── footer.jsx
 ├── supabaseClient.js
 ├── App.jsx
-└── index.js
+└── main.jsx
 ```
 
 ## License
