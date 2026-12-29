@@ -11,7 +11,7 @@ function HomeHero() {
 
   return (
     <section className="home-hero">
-      <div className="container">
+      <div className="site-container">
         <div className="home-hero-content">
           <motion.span
             className="hero-badge"

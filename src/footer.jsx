@@ -1,7 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import logo from "../src/img/icon.png";
-import { categories } from "./context/contextcategory";
+import { getFeaturedCategories } from "./services/catalog";
 import {
   FaHeadset,
   FaFacebookF,
@@ -15,9 +14,25 @@ import {
 } from "react-icons/fa";
 
 export default function Footer() {
+  const [categories, setCategories] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    getFeaturedCategories()
+      .then((items) => {
+        if (active) setCategories(items);
+      })
+      .catch((error) => {
+        console.error("Failed to load footer categories:", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <footer className="site-footer">
-      <div className="container">
+      <div className="site-container">
         <div className="footer-top" style={{ paddingTop: "20px" }}>
           <div className="footer-brand">
             <p className="brand-desc">
@@ -56,8 +71,8 @@ export default function Footer() {
             <div className="footer-links">
               <Link to="/products">All Products</Link>
               <Link to="/cart">Your Cart</Link>
+              <Link to="/profile">My Profile &amp; Orders</Link>
               <a href="#">F.A.Q.'s</a>
-              <a href="#">Order Tracking</a>
               <a href="#">Help Center</a>
             </div>
           </div>
@@ -76,7 +91,7 @@ export default function Footer() {
       </div>
 
       <div className="footer-bottom">
-        <div className="container">
+        <div className="site-container">
           <p>&copy; 2026 MyShop. All rights reserved.</p>
           <div className="footer-payments">
             <FaCcVisa />

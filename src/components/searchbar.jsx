@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { FaSearch } from "react-icons/fa";
 import "../index.css";
+import { searchProducts } from "../services/catalog";
 
 export default function Searchbar() {
   const navigate = useNavigate();
@@ -26,22 +27,33 @@ export default function Searchbar() {
     if (!term) {
       setResults([]);
       setOpen(false);
+      setLoading(false);
       return;
     }
+
+    let active = true;
     setLoading(true);
     const timer = setTimeout(() => {
-      fetch(`https://dummyjson.com/products/search?q=${term}&limit=6`)
-        .then((res) => res.json())
-        .then((data) => {
-          setResults(data.products || []);
+      searchProducts(term, 6)
+        .then((items) => {
+          if (!active) return;
+          setResults(items);
           setOpen(true);
         })
-        .catch(() => {
+        .catch((error) => {
+          console.error("Search failed:", error);
+          if (!active) return;
           setResults([]);
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          if (active) setLoading(false);
+        });
     }, 350);
-    return () => clearTimeout(timer);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   const handleSeeAll = () => {

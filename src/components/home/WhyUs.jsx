@@ -22,7 +22,7 @@ const features = [
 function WhyUs() {
   return (
     <section className="why-us section">
-      <div className="container">
+      <div className="site-container">
         <motion.div
           className="section-header"
           initial={{ opacity: 0, y: 30 }}

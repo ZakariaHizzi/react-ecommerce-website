@@ -12,7 +12,7 @@ function SliderProduct({ title, description, data }) {
   return (
     <Pagetransition>
       <div className="slider-product">
-        <div className="container">
+        <div className="site-container">
           <div className="top-slide">
             <h2>{title}</h2>
             <p>{description} </p>

@@ -9,7 +9,7 @@ function Heroslider() {
   return (
     <div>
       <div className="hero">
-        <div className="container">
+        <div className="site-container">
           <Swiper
             loop={true}
             autoplay={{

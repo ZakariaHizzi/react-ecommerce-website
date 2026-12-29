@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import Products from "./slidProduct/products";
-import { categories } from "../context/contextcategory";
 import "./slidProduct/product.css";
 import { Swiper, SwiperSlide } from "swiper/react";
 
@@ -13,28 +12,40 @@ import Pagetransition from "./pagetransition";
 import Productloading from "./slidProduct/productloading";
 import Footer from "../footer";
 import Header from "./header";
+import { getCategoryBySlug, getProductsByCategory } from "../services/catalog";
+
 function Categorypage() {
   const { category } = useParams();
 
-  const [categoryPoducts, setcategoryProducts] = useState();
-  const [title, settitle] = useState();
+  const [categoryPoducts, setcategoryProducts] = useState([]);
+  const [title, settitle] = useState("");
   const [loading, setloading] = useState(true);
-  useEffect(() => {
-    fetch(`https://dummyjson.com/products/category/${category}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setcategoryProducts(data.products);
-        setloading(false);
-      });
-  }, [category]);
 
   useEffect(() => {
-    categories.filter((i) => {
-      if (i.slug === category) {
-        settitle(i.name);
-      }
-    });
+    let active = true;
+    setloading(true);
+
+    Promise.all([getProductsByCategory(category), getCategoryBySlug(category)])
+      .then(([items, categoryInfo]) => {
+        if (!active) return;
+        setcategoryProducts(items);
+        settitle(categoryInfo?.name || category);
+      })
+      .catch((error) => {
+        console.error("Failed to load category:", error);
+        if (!active) return;
+        setcategoryProducts([]);
+        settitle(category);
+      })
+      .finally(() => {
+        if (active) setloading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [category]);
+
   if (loading) return <Productloading />;
 
   return (
@@ -47,7 +58,7 @@ function Categorypage() {
             marginTop: "80px",
           }}
         >
-          <div className="container">
+          <div className="site-container">
             <div className="top-slide category">
               <h2>{title}</h2>
               <p> add bestselling to weekly line up </p>
@@ -78,8 +89,8 @@ function Categorypage() {
               }}
             >
               {categoryPoducts.map((item) => (
-                <SwiperSlide>
-                  <Link to={`/${category}/products/${item.id}`}>
+                <SwiperSlide key={item.id}>
+                  <Link to={`/homecategory/${category}/products/${item.id}`}>
                     <Products item={item} category={category} />
                   </Link>
                 </SwiperSlide>

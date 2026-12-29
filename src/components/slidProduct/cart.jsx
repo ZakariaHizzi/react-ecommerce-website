@@ -31,7 +31,7 @@ export default function Cart() {
       <Header />
       <Pagetransition>
         <div className="cart-page">
-          <div className="container">
+          <div className="site-container">
             <div className="cart-title">
               <FaShoppingCart />
               <h1>Your Cart</h1>

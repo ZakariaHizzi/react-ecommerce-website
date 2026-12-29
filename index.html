@@ -2,8 +2,35 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // The app uses hash routes (e.g. /#/admin/users) so the production build
+      // works on any static host without server rewrite rules. If a path-style
+      // URL such as /admin or /admin/users is opened directly, convert it to
+      // the matching hash URL before any relative assets are requested.
+      (function () {
+        var pathname = window.location.pathname;
+        var search = window.location.search;
+        if (window.location.hash) return;
+        var match = pathname.match(
+          /\/(admin|login|createaccount|cart|checkout|products|homecategory|category)(?:\/.*)?$/,
+        );
+        if (!match) return;
+        var basePath = pathname.slice(0, match.index).replace(/\/$/, "");
+        window.history.replaceState(
+          null,
+          "",
+          basePath + "/#" + match[0] + search,
+        );
+      })();
+    </script>
     <link rel="icon" type="image/png" href="/src/img/logo.png" />
     <link rel="shortcut icon" href="/icon.png" type="image/x-icon" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
+      rel="stylesheet"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#000000" />
     <meta name="description" content="React e-commerce website" />

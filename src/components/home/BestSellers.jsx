@@ -6,7 +6,7 @@ import { FaArrowRight } from "react-icons/fa";
 function BestSellers({ products }) {
   return (
     <section className="best-sellers section">
-      <div className="container">
+      <div className="site-container">
         <motion.div
           className="section-header best-sellers-header"
           initial={{ opacity: 0, y: 30 }}

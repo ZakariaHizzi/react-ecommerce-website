@@ -16,7 +16,7 @@ function Topheader() {
 
   return (
     <div className="top-header">
-      <div className="container">
+      <div className="site-container">
         <Link to="/">
           <img className="logo" src={logo} alt="" />
         </Link>

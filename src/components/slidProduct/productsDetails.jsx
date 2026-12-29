@@ -1,6 +1,6 @@
 /* eslint-disable jsx-a11y/alt-text */
 import React, { useContext, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import Header from "../header";
 import Footer from "../../footer";
 import "./product.css";
@@ -11,26 +11,35 @@ import { authContext } from "../../context/authcontext";
 import toast from "react-hot-toast";
 import Pagetransition from "../pagetransition";
 import Productdetailsloading from "./productdetailsloading";
+import { getProductById } from "../../services/catalog";
 
 function ProductsDetails() {
   const { addItem, cartItem } = useContext(cartContext);
   const { isAuthenticated } = useContext(authContext);
   const { id } = useParams();
-  const [product, setproduct] = useState();
+  const [product, setproduct] = useState(null);
   const [loading, setloading] = useState(true);
 
   useEffect(() => {
-    const fetchProduct = async () => {
-      try {
-        const res = await fetch("https://dummyjson.com/products/" + id);
-        const data = await res.json();
+    let active = true;
+    setloading(true);
+
+    getProductById(id)
+      .then((data) => {
+        if (!active) return;
         setproduct(data);
-        setloading(false);
-      } catch (error) {
-        console.error("error", error);
-      }
+      })
+      .catch((error) => {
+        console.error("Failed to load product:", error);
+        if (active) setproduct(null);
+      })
+      .finally(() => {
+        if (active) setloading(false);
+      });
+
+    return () => {
+      active = false;
     };
-    fetchProduct();
   }, [id]);
   const navigate = useNavigate();
   var isincart = "";
@@ -59,13 +68,33 @@ function ProductsDetails() {
     );
   };
   if (loading) return <Productdetailsloading />;
+  if (!product) {
+    return (
+      <>
+        <Header />
+        <Pagetransition>
+          <div className="item-details">
+            <div className="site-container">
+              <div className="detailes-item">
+                <h1>Product not found</h1>
+                <Link to="/products" className="btn">
+                  Back to products
+                </Link>
+              </div>
+            </div>
+          </div>
+        </Pagetransition>
+        <Footer />
+      </>
+    );
+  }
   return (
     <>
       <Header />
       <Pagetransition>
         <div>
           <div className="item-details">
-            <div className="container">
+            <div className="site-container">
               <div className="images-item">
                 <div className="big-img">
                   <img id="big-img" src={product.images[0]} alt="" />

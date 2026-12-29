@@ -1,5 +1,5 @@
 import { useState, useContext } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { authContext } from "../context/authcontext";
 import { FaEnvelope, FaLock, FaEye, FaEyeSlash, FaArrowLeft, FaHome } from "react-icons/fa";
 import "../index.css";
@@ -7,6 +7,7 @@ import Pagetransition from "./pagetransition";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useContext(authContext);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -21,7 +22,22 @@ export default function Login() {
     const result = await login(email, password);
     setLoading(false);
     if (result.success) {
-      navigate("/");
+      const from = location.state?.from;
+      const isAdmin = result.profile?.role === "admin";
+
+      // Admins only use the dashboard; customers go back to the page they
+      // were trying to open (e.g. cart/checkout or the admin page if they are
+      // not an admin, which shows the "Admins only" notice).
+      let redirectTo = "/";
+      if (isAdmin) {
+        redirectTo =
+          typeof from === "string" && from.startsWith("/admin")
+            ? from
+            : "/admin";
+      } else if (typeof from === "string" && from.startsWith("/")) {
+        redirectTo = from;
+      }
+      navigate(redirectTo, { replace: true });
     } else {
       setError(result.error);
     }

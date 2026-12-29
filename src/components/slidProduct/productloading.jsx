@@ -3,7 +3,7 @@ import React from "react";
 export default function Productloading() {
   return (
     <div className="slider-loading">
-      <div className="container">
+      <div className="site-container">
         <div className="top-loading top-slide">
           <h2 className="skeltion"></h2>
           <p className="skeltion"> </p>

@@ -5,7 +5,7 @@ import { FaArrowRight } from "react-icons/fa";
 function FeaturedCategories({ categories }) {
   return (
     <section className="featured-categories section" id="featured-categories">
-      <div className="container">
+      <div className="site-container">
         <motion.div
           className="section-header"
           initial={{ opacity: 0, y: 30 }}

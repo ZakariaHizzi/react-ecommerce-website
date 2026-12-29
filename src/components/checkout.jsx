@@ -1,12 +1,16 @@
-import { useContext, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { cartContext } from "../context/contextcategory";
 import { authContext } from "../context/authcontext";
 import {
+  createOrder,
+  startStripeCheckout,
+  verifyStripeCheckout,
+} from "../services/orders";
+import {
   FaCreditCard,
   FaCcVisa,
   FaCcMastercard,
-  FaCcPaypal,
   FaApplePay,
   FaLock,
   FaMapMarkerAlt,
@@ -14,20 +18,38 @@ import {
   FaEnvelope,
   FaPhoneAlt,
   FaCheckCircle,
+  FaTimesCircle,
 } from "react-icons/fa";
 import "./slidProduct/product.css";
 import Pagetransition from "./pagetransition";
 import Footer from "../footer";
 import Header from "./header";
 
+function clearCheckoutQuery() {
+  if (typeof window === "undefined" || !window.location.search) return;
+  const hash = window.location.hash || "#/checkout";
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${hash}`,
+  );
+}
+
 export default function Checkout() {
   const { cartItem, clearCart } = useContext(cartContext);
   const { user } = useContext(authContext);
   const [paymentMethod, setPaymentMethod] = useState("card");
-  const [cardNumber, setCardNumber] = useState("");
-  const [expiry, setExpiry] = useState("");
-  const [cvv, setCvv] = useState("");
   const [placed, setPlaced] = useState(false);
+  const [orderNumber, setOrderNumber] = useState(null);
+  const [orderPaymentStatus, setOrderPaymentStatus] = useState("unpaid");
+  const [submitting, setSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const [canceledNotice, setCanceledNotice] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState("");
+  const [verifySessionId, setVerifySessionId] = useState("");
+  const verifyInFlightRef = useRef(false);
+  const autoVerifiedSessionRef = useRef(null);
 
   const subtotal = cartItem.reduce(
     (acc, item) => acc + item.price * item.quantity,
@@ -37,26 +59,193 @@ export default function Checkout() {
   const tax = subtotal * 0.08;
   const total = subtotal + shipping + tax;
 
-  const formatCardNumber = (value) => {
-    const digits = value.replace(/\D/g, "").slice(0, 16);
-    return digits
-      .replace(/(.{4})/g, "$1 ")
-      .trim();
-  };
+  const verifyPayment = useCallback(
+    async (sessionId) => {
+      if (!sessionId || verifyInFlightRef.current) return;
+      verifyInFlightRef.current = true;
+      setVerifying(true);
+      setVerifyError("");
+      setCanceledNotice(false);
 
-  const formatExpiry = (value) => {
-    const digits = value.replace(/\D/g, "").slice(0, 4);
-    if (digits.length <= 2) return digits;
-    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-  };
+      try {
+        const result = await verifyStripeCheckout(sessionId);
+        if (result?.paymentStatus === "paid") {
+          setOrderNumber(result.orderId ?? null);
+          setOrderPaymentStatus("paid");
+          setPlaced(true);
+          clearCart();
+          clearCheckoutQuery();
+        } else if (result?.paymentStatus === "refunded") {
+          setVerifyError(
+            "This payment was refunded. Please contact support if you have questions.",
+          );
+        } else if (result?.paymentStatus === "failed") {
+          setVerifyError(
+            "Your payment was not completed. Your cart is still saved, so you can try checkout again.",
+          );
+        } else if (result?.sessionStatus === "complete") {
+          setVerifyError(
+            "Your payment is still processing. We will update your order as soon as Stripe confirms it — you can refresh this page to check again.",
+          );
+        } else {
+          setVerifyError(
+            "Your payment has not been completed yet. Your cart is still saved, so you can try checkout again.",
+          );
+        }
+      } catch (err) {
+        console.error("Failed to verify Stripe payment:", err);
+        setVerifyError(
+          err.message || "Could not verify your payment. Please try again.",
+        );
+      } finally {
+        verifyInFlightRef.current = false;
+        setVerifying(false);
+      }
+    },
+    [clearCart],
+  );
 
-  const handlePlaceOrder = (e) => {
+  // Handle the redirect back from Stripe Checkout:
+  //   ?session_id=cs_test_...  -> verify payment, then show success
+  //   ?canceled=1&order_id=... -> keep cart and show a notice
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("session_id");
+
+    if (sessionId) {
+      setVerifySessionId(sessionId);
+      if (autoVerifiedSessionRef.current !== sessionId) {
+        autoVerifiedSessionRef.current = sessionId;
+        verifyPayment(sessionId);
+      }
+      return;
+    }
+
+    if (params.get("canceled") === "1") {
+      setCanceledNotice(true);
+      clearCheckoutQuery();
+    }
+  }, [verifyPayment]);
+
+  const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    setPlaced(true);
-    clearCart();
+    if (submitting) return;
+
+    setOrderError("");
+    setCanceledNotice(false);
+    const form = new FormData(e.currentTarget);
+    const customer = {
+      firstName: form.get("firstName") || "",
+      lastName: form.get("lastName") || "",
+      email: form.get("email") || "",
+      phone: form.get("phone") || "",
+      address: form.get("address") || "",
+      city: form.get("city") || "",
+      state: form.get("state") || "",
+      zipCode: form.get("zipCode") || "",
+    };
+
+    setSubmitting(true);
+    try {
+      if (paymentMethod === "card") {
+        const checkout = await startStripeCheckout({
+          user,
+          customer,
+          items: cartItem,
+        });
+        // Keep the cart until Stripe redirects back and payment is verified.
+        window.location.assign(checkout.url);
+        return;
+      }
+
+      const order = await createOrder({
+        user,
+        customer,
+        paymentMethod,
+        items: cartItem,
+        subtotal,
+        shipping,
+        tax,
+        total,
+      });
+      setOrderNumber(order?.id ?? null);
+      setOrderPaymentStatus("unpaid");
+      setPlaced(true);
+      clearCart();
+      setSubmitting(false);
+    } catch (err) {
+      console.error("Failed to place order:", err);
+      setOrderError(
+        err.message || "Could not place your order. Please try again.",
+      );
+      setSubmitting(false);
+    }
   };
+
+  const handleReturnToCheckout = () => {
+    clearCheckoutQuery();
+    setVerifyError("");
+    setVerifySessionId("");
+  };
+
+  if (verifying) {
+    return (
+      <>
+        <Header />
+        <Pagetransition>
+          <div className="checkout-page">
+            <div className="checkout-success">
+              <span className="mx-auto mb-5 block size-10 animate-spin rounded-full border-4 border-[#ff8716]/25 border-t-[#ff8716]" />
+              <h1>Verifying your payment...</h1>
+              <p>
+                Please wait while we confirm your payment securely with Stripe.
+              </p>
+            </div>
+          </div>
+        </Pagetransition>
+        <Footer />
+      </>
+    );
+  }
+
+  if (verifyError) {
+    return (
+      <>
+        <Header />
+        <Pagetransition>
+          <div className="checkout-page">
+            <div className="checkout-success">
+              <FaTimesCircle className="!text-[#e74c3c]" />
+              <h1>Payment not verified</h1>
+              <p>{verifyError}</p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {verifySessionId && (
+                  <button
+                    type="button"
+                    className="btn checkout-success-btn disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => verifyPayment(verifySessionId)}
+                  >
+                    Try Again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-full border border-[#e3e3e8] bg-white px-5 py-2.5 text-[13px] font-semibold text-heading transition hover:border-[#ff8716] hover:text-[#ff8716]"
+                  onClick={handleReturnToCheckout}
+                >
+                  Back to Checkout
+                </button>
+              </div>
+            </div>
+          </div>
+        </Pagetransition>
+        <Footer />
+      </>
+    );
+  }
 
   if (placed) {
+    const paidByStripe = orderPaymentStatus === "paid";
     return (
       <>
         <Header />
@@ -64,10 +253,17 @@ export default function Checkout() {
           <div className="checkout-page">
             <div className="checkout-success">
               <FaCheckCircle />
-              <h1>Order Placed Successfully!</h1>
+              <h1>
+                {paidByStripe
+                  ? "Payment Successful!"
+                  : "Order Placed Successfully!"}
+              </h1>
               <p>
-                Thank you for your purchase. A confirmation email has been sent
-                to your inbox.
+                Thank you for your purchase.
+                {orderNumber ? ` Your order number is #${orderNumber}.` : ""}{" "}
+                {paidByStripe
+                  ? "Your payment was received securely through Stripe. Your order is pending admin confirmation."
+                  : "It is pending admin confirmation — please pay cash when your order is delivered."}
               </p>
               <Link to="/products" className="btn checkout-success-btn">
                 Continue Shopping
@@ -106,7 +302,7 @@ export default function Checkout() {
       <Header />
       <Pagetransition>
         <div className="checkout-page">
-          <div className="container">
+          <div className="site-container">
             <div className="checkout-title">
               <h1>Checkout</h1>
               <p>Complete your purchase with secure payment</p>
@@ -124,6 +320,7 @@ export default function Checkout() {
                       <label>First Name</label>
                       <input
                         type="text"
+                        name="firstName"
                         placeholder="John"
                         defaultValue={
                           user?.user_metadata?.first_name ??
@@ -137,6 +334,7 @@ export default function Checkout() {
                       <label>Last Name</label>
                       <input
                         type="text"
+                        name="lastName"
                         placeholder="Doe"
                         defaultValue={user?.user_metadata?.last_name ?? ""}
                         required
@@ -150,6 +348,7 @@ export default function Checkout() {
                         <FaEnvelope />
                         <input
                           type="email"
+                          name="email"
                           placeholder="you@example.com"
                           defaultValue={user?.email ?? ""}
                           required
@@ -162,6 +361,7 @@ export default function Checkout() {
                         <FaPhoneAlt />
                         <input
                           type="tel"
+                          name="phone"
                           placeholder="+1 234 567 8900"
                           required
                         />
@@ -174,6 +374,7 @@ export default function Checkout() {
                       <FaMapMarkerAlt />
                       <input
                         type="text"
+                        name="address"
                         placeholder="Street address"
                         required
                       />
@@ -182,15 +383,15 @@ export default function Checkout() {
                   <div className="checkout-row">
                     <div className="checkout-field">
                       <label>City</label>
-                      <input type="text" placeholder="City" required />
+                      <input type="text" name="city" placeholder="City" required />
                     </div>
                     <div className="checkout-field">
                       <label>State / Province</label>
-                      <input type="text" placeholder="State" required />
+                      <input type="text" name="state" placeholder="State" required />
                     </div>
                     <div className="checkout-field">
                       <label>Zip Code</label>
-                      <input type="text" placeholder="00000" required />
+                      <input type="text" name="zipCode" placeholder="00000" required />
                     </div>
                   </div>
                 </section>
@@ -214,15 +415,6 @@ export default function Checkout() {
                     <button
                       type="button"
                       className={`payment-method ${
-                        paymentMethod === "paypal" ? "active" : ""
-                      }`}
-                      onClick={() => setPaymentMethod("paypal")}
-                    >
-                      <FaCcPaypal /> PayPal
-                    </button>
-                    <button
-                      type="button"
-                      className={`payment-method ${
                         paymentMethod === "cod" ? "active" : ""
                       }`}
                       onClick={() => setPaymentMethod("cod")}
@@ -236,75 +428,18 @@ export default function Checkout() {
                       <div className="accepted-cards">
                         <FaCcVisa />
                         <FaCcMastercard />
-                        <FaCcPaypal />
                         <FaApplePay />
                       </div>
-                      <div className="checkout-field">
-                        <label>Name on Card</label>
-                        <input
-                          type="text"
-                          placeholder="Full name as on card"
-                          required
-                        />
-                      </div>
-                      <div className="checkout-field">
-                        <label>Card Number</label>
-                        <div className="checkout-input-icon">
-                          <FaCreditCard />
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            placeholder="1234 5678 9012 3456"
-                            value={cardNumber}
-                            onChange={(e) =>
-                              setCardNumber(formatCardNumber(e.target.value))
-                            }
-                            maxLength="19"
-                            required
-                          />
-                        </div>
-                      </div>
-                      <div className="checkout-row">
-                        <div className="checkout-field">
-                          <label>Expiry Date</label>
-                          <input
-                            type="text"
-                            placeholder="MM/YY"
-                            value={expiry}
-                            onChange={(e) =>
-                              setExpiry(formatExpiry(e.target.value))
-                            }
-                            maxLength="5"
-                            required
-                          />
-                        </div>
-                        <div className="checkout-field">
-                          <label>CVV</label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            placeholder="123"
-                            value={cvv}
-                            onChange={(e) =>
-                              setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))
-                            }
-                            maxLength="4"
-                            required
-                          />
-                        </div>
-                      </div>
+                      <p className="paypal-note">
+                        You will be redirected to Stripe&apos;s secure checkout
+                        page to pay by card or wallet. Your card details are
+                        never stored on this website.
+                      </p>
                       <p className="secure-note">
-                        <FaLock /> Your payment information is encrypted and
-                        securely processed.
+                        <FaLock /> Sandbox test mode: use card 4242 4242 4242
+                        4242, any future expiry date, and any CVC.
                       </p>
                     </div>
-                  )}
-
-                  {paymentMethod === "paypal" && (
-                    <p className="paypal-note">
-                      You will be redirected to PayPal after placing your order
-                      to complete the payment securely.
-                    </p>
                   )}
 
                   {paymentMethod === "cod" && (
@@ -354,8 +489,43 @@ export default function Checkout() {
                     <p>${total.toFixed(2)}</p>
                   </div>
                 </div>
-                <button type="submit" className="checkout-place-order">
-                  <FaLock /> Place Order
+                {canceledNotice && (
+                  <p
+                    className="mb-3 rounded-[10px] border border-[#f1c40f]/30 bg-[#f1c40f]/10 px-3.5 py-2.5 text-[13px] font-medium text-[#8a6d00]"
+                    role="status"
+                  >
+                    Payment was canceled. Your cart is still saved — you can try
+                    again whenever you&apos;re ready.
+                  </p>
+                )}
+                {orderError && (
+                  <p
+                    className="mb-3 rounded-[10px] border border-[#e74c3c]/20 bg-[#e74c3c]/10 px-3.5 py-2.5 text-[13px] font-medium text-[#d63a2a]"
+                    role="alert"
+                  >
+                    {orderError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  className="checkout-place-order disabled:cursor-not-allowed disabled:opacity-70"
+                  disabled={submitting}
+                >
+                  {submitting ? (
+                    <>
+                      <span className="inline-block size-3.5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />{" "}
+                      {paymentMethod === "card"
+                        ? "Redirecting to Stripe..."
+                        : "Placing Order..."}
+                    </>
+                  ) : (
+                    <>
+                      <FaLock />{" "}
+                      {paymentMethod === "card"
+                        ? "Continue to Secure Payment"
+                        : "Place Order"}
+                    </>
+                  )}
                 </button>
                 <Link to="/cart" className="back-to-cart">
                   Back to Cart
